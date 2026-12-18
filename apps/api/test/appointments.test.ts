@@ -13,6 +13,7 @@ import {
   makeStaff,
   makeUser,
   resetDb,
+  arriveNow,
 } from './helpers.js';
 
 beforeEach(resetDb);
@@ -240,9 +241,24 @@ describe('clinic actions on a booking request', () => {
       409,
     );
     for (const verb of ['confirm', 'check-in', 'complete']) {
+      if (verb === 'check-in') await arriveNow(apptId);
       const r = await api.post(`/api/v1/appointments/${apptId}/${verb}`).set(staff.auth);
       expect(r.status, verb).toBe(200);
     }
+  });
+
+  it('refuses check-in before the appointment day and no-show before its start time', async () => {
+    const { staff, apptId } = await acceptedRequest(); // tomorrow or later
+    await api.post(`/api/v1/appointments/${apptId}/confirm`).set(staff.auth);
+    for (const verb of ['check-in', 'no-show']) {
+      const r = await api.post(`/api/v1/appointments/${apptId}/${verb}`).set(staff.auth);
+      expect(r.status, verb).toBe(409);
+      expect(r.body.error.code, verb).toBe('TOO_EARLY');
+    }
+    await arriveNow(apptId);
+    expect((await api.post(`/api/v1/appointments/${apptId}/no-show`).set(staff.auth)).status).toBe(
+      200,
+    );
   });
 
   it('staff of another clinic cannot act on the booking', async () => {

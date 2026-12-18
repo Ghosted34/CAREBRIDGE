@@ -38,6 +38,19 @@ export async function resetDb() {
 }
 
 let seq = 0;
+/** Patient details the API requires at registration. */
+export const KYC = {
+  address_street: '14 Adewale Olateju Street',
+  address_city: 'Ikeja',
+  address_state: 'Lagos',
+  address_postal: '100212',
+  date_of_birth: '1990-04-02',
+  gender: 'female',
+  id_number: 'NIN-12345678',
+  emergency_contact_name: 'Emeka Patient',
+  emergency_contact_phone: '+2348000000099',
+};
+
 export const PASSWORD = 'correct-horse-battery';
 const HASH = bcrypt.hashSync(PASSWORD, 4);
 
@@ -196,6 +209,20 @@ export async function makeRequest(patient: TestUser, centreId?: number) {
 }
 
 /**
+ * Simulate the appointment's time arriving: move it to have started 5 minutes ago, so clinic
+ * actions that wait for the day (check-in) or the start time (no-show) are allowed.
+ */
+export async function arriveNow(apptId: number) {
+  await pool.execute(
+    `UPDATE appointments
+        SET ends_at = UTC_TIMESTAMP() + INTERVAL (TIMESTAMPDIFF(MINUTE, starts_at, ends_at) - 5) MINUTE,
+            starts_at = UTC_TIMESTAMP() - INTERVAL 5 MINUTE
+      WHERE id = ?`,
+    [apptId],
+  );
+}
+
+/**
  * Take the visit's booking through confirm → check-in → complete (the point after which estimates and
  * referrals are allowed). Uses the request's pending appointment.
  */
@@ -212,6 +239,7 @@ export async function completeVisit(
   const id = rows[0]?.id as number | undefined;
   if (!id) throw new Error('completeVisit: no requested appointment on this visit');
   for (const verb of ['confirm', 'check-in', 'complete']) {
+    if (verb === 'check-in') await arriveNow(id);
     const r = await api.post(`/api/v1/appointments/${id}/${verb}`).set(staff.auth);
     if (r.status !== 200)
       throw new Error(`completeVisit ${verb} failed: ${r.status} ${JSON.stringify(r.body)}`);

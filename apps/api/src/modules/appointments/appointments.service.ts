@@ -230,6 +230,25 @@ export async function listMine(c: Ctx, page: Pagination, providerId?: number) {
 type ApptStatus =
   'requested' | 'booked' | 'confirmed' | 'cancelled' | 'checked_in' | 'completed' | 'no_show';
 
+/**
+ * A patient can only be checked in on (or after) the appointment's Lagos day, and only marked a
+ * no-show once its start time has passed — otherwise a mis-click days ahead closes a real booking.
+ */
+function assertNotTooEarly(to: ApptStatus, startsAt: Date, now = new Date()) {
+  if (to === 'checked_in' && lagosParts(now).date < lagosParts(startsAt).date) {
+    throw AppError.conflict(
+      'TOO_EARLY',
+      'You can check a patient in on the day of the appointment',
+    );
+  }
+  if (to === 'no_show' && now < startsAt) {
+    throw AppError.conflict(
+      'TOO_EARLY',
+      'You can mark a no-show only after the appointment start time',
+    );
+  }
+}
+
 async function changeStatus(
   c: Ctx,
   id: number,
@@ -246,6 +265,7 @@ async function changeStatus(
       await assertCanActForProvider(tx, c.user, appt.provider_id);
     }
     assertTransition('appointment', appt.status as string, to);
+    assertNotTooEarly(to, new Date(appt.starts_at));
     await repo.setStatus(tx, id, to);
 
     await audit(tx, {

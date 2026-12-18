@@ -17,6 +17,24 @@ import {
   Spinner,
 } from '../../components/ui';
 import { providerRole, titleCase, verificationStatus } from '../../lib/labels';
+import { formatDate } from '../../lib/time';
+
+type Decision = 'verified' | 'rejected' | 'suspended';
+
+/** What each decision does, for the confirm step and the result message. */
+const DECISION: Record<Decision, { button: string; done: string; confirm?: string }> = {
+  verified: { button: 'Verify', done: 'verified' },
+  rejected: {
+    button: 'Reject',
+    done: 'rejected',
+    confirm: 'The clinic will not be listed and its owner cannot sign in.',
+  },
+  suspended: {
+    button: 'Suspend',
+    done: 'suspended',
+    confirm: 'The clinic disappears from search and patients can no longer book it.',
+  },
+};
 
 export function ProvidersAdminPage() {
   const { user } = useAuth();
@@ -29,11 +47,20 @@ export function ProvidersAdminPage() {
     queryKey: ['admin', 'providers', filter],
     queryFn: () => api.adminProviders({ verification_status: filter || undefined }),
   });
+  const [confirming, setConfirming] = useState<{ provider: AdminProvider; to: Decision } | null>(
+    null,
+  );
   const verify = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: 'verified' | 'rejected' | 'suspended' }) =>
-      api.setVerification(id, status),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin'] }),
+    mutationFn: ({ provider, to }: { provider: AdminProvider; to: Decision }) =>
+      api.setVerification(provider.id, to),
+    // Return the refetch so the button keeps spinning until the row shows its new status.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
+    onSettled: () => setConfirming(null),
   });
+  const decide = (provider: AdminProvider, to: Decision) =>
+    DECISION[to].confirm ? setConfirming({ provider, to }) : verify.mutate({ provider, to });
+  const busyOn = (id: number, to: Decision) =>
+    verify.isPending && verify.variables.provider.id === id && verify.variables.to === to;
   const activated = verify.data?.data.activated_owners.length ?? 0;
 
   return (
@@ -61,12 +88,13 @@ export function ProvidersAdminPage() {
         }
       />
       <ErrorNote error={verify.error} />
-      {verify.isSuccess && verify.data.data.verification_status === 'verified' && (
+      {verify.isSuccess && (
         <Notice tone="success">
-          Clinic verified.{' '}
-          {activated > 0
-            ? "Its owner's account is now active; they can sign in and add their centres."
-            : 'No owner account was waiting for approval.'}
+          {verify.variables.provider.display_name} {DECISION[verify.variables.to].done}.
+          {verify.variables.to === 'verified' &&
+            (activated > 0
+              ? " Its owner's account is now active; they can sign in and add their centres."
+              : ' No owner account was waiting for approval.')}
         </Notice>
       )}
       {q.isPending ? (
@@ -85,6 +113,7 @@ export function ProvidersAdminPage() {
                   <th>Registration</th>
                   <th>Specialties</th>
                   <th>Staff</th>
+                  <th>Signed up</th>
                   <th>Status</th>
                   {isAdmin && <th aria-label="Actions" />}
                 </tr>
@@ -115,6 +144,7 @@ export function ProvidersAdminPage() {
                       </div>
                     </td>
                     <td>{p.member_count}</td>
+                    <td>{formatDate(p.created_at)}</td>
                     <td>
                       <Pill tone={verificationStatus[p.verification_status].tone}>
                         {verificationStatus[p.verification_status].label}
@@ -123,32 +153,25 @@ export function ProvidersAdminPage() {
                     {isAdmin && (
                       <td>
                         <div className="btn-row">
-                          {p.verification_status !== 'verified' && (
+                          {(
+                            [
+                              p.verification_status !== 'verified' && 'verified',
+                              p.verification_status === 'pending' && 'rejected',
+                              p.verification_status === 'verified' && 'suspended',
+                            ].filter(Boolean) as Decision[]
+                          ).map((to) => (
                             <Button
+                              key={to}
+                              variant={to === 'verified' ? 'primary' : 'danger'}
                               className="btn-sm"
-                              onClick={() => verify.mutate({ id: p.id, status: 'verified' })}
+                              busy={busyOn(p.id, to)}
+                              // One decision at a time: a second click mid-request would race it.
+                              disabled={verify.isPending}
+                              onClick={() => decide(p, to)}
                             >
-                              Verify
+                              {DECISION[to].button}
                             </Button>
-                          )}
-                          {p.verification_status === 'pending' && (
-                            <Button
-                              variant="danger"
-                              className="btn-sm"
-                              onClick={() => verify.mutate({ id: p.id, status: 'rejected' })}
-                            >
-                              Reject
-                            </Button>
-                          )}
-                          {p.verification_status === 'verified' && (
-                            <Button
-                              variant="danger"
-                              className="btn-sm"
-                              onClick={() => verify.mutate({ id: p.id, status: 'suspended' })}
-                            >
-                              Suspend
-                            </Button>
-                          )}
+                          ))}
                           <Button
                             variant="ghost"
                             className="btn-sm"
@@ -166,6 +189,35 @@ export function ProvidersAdminPage() {
           </div>
         </Card>
       )}
+      <Modal
+        open={confirming !== null}
+        title={
+          confirming ? `${DECISION[confirming.to].button} ${confirming.provider.display_name}?` : ''
+        }
+        onClose={() => !verify.isPending && setConfirming(null)}
+      >
+        {confirming && (
+          <>
+            <p>{DECISION[confirming.to].confirm}</p>
+            <div className="btn-row" style={{ marginTop: 14 }}>
+              <Button
+                variant="danger"
+                busy={verify.isPending}
+                onClick={() => verify.mutate(confirming)}
+              >
+                {DECISION[confirming.to].button}
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={verify.isPending}
+                onClick={() => setConfirming(null)}
+              >
+                Keep as is
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
       <CreateProviderModal open={creating} onClose={() => setCreating(false)} />
       <MembersModal provider={membersOf} onClose={() => setMembersOf(null)} />
     </>
@@ -284,7 +336,7 @@ function MembersModal({
   });
   const [userId, setUserId] = useState<number | ''>('');
   const [role, setRole] = useState<ProviderRole>('clinician');
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['admin'] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['admin'] });
   const add = useMutation({
     mutationFn: () => api.addMember(id, Number(userId), role),
     onSuccess: refresh,
@@ -312,7 +364,12 @@ function MembersModal({
                   {m.email} · {providerRole[m.provider_role]}
                 </div>
               </div>
-              <Button variant="danger" className="btn-sm" onClick={() => remove.mutate(m.user_id)}>
+              <Button
+                variant="danger"
+                className="btn-sm"
+                busy={remove.isPending && remove.variables === m.user_id}
+                onClick={() => remove.mutate(m.user_id)}
+              >
                 Remove
               </Button>
             </li>

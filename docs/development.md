@@ -164,13 +164,26 @@ Docker-only setup: `docker compose down -v`, `docker compose up -d`, then seed a
 
 ```powershell
 cd apps/api
-npm test              # 88 tests against real MySQL (uses DB_* from apps/api/.env; see step 2)
+npm test              # API tests against real MySQL (uses DB_* from apps/api/.env; see step 2)
 npm run lint; npm run typecheck; npm run format:check
 
 cd ../web
-npm test              # 25 tests (no database needed)
+npm test              # component tests (no database needed)
 npm run lint; npm run typecheck; npm run build
 ```
+
+**End-to-end (browser) tests** — `apps/web/e2e/journey.spec.ts` drives the real app: public directory, book →
+clinic confirms, the emergency stop, and clinic sign-up → admin verifies → owner signs in. They need the API
+running on :4000 against a seeded database (`npm run seed`); Playwright starts the web dev server itself.
+
+```powershell
+cd apps/web
+npx playwright install chromium   # once
+npm run test:e2e
+```
+
+Each run books the next free time, so runs can repeat on the same database. Sign-in is rate limited (20 per
+15 min per IP) and a run uses 7, so restart the API after a couple of runs. CI does not run these yet.
 
 The API tests always use `carebridge_test` / `carebridge_migrations_test`, whatever `DB_NAME` says, and refuse
 any database name that doesn't end in `_test`.

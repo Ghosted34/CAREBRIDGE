@@ -17,13 +17,15 @@ Health check: `GET /health` → `{ "status": "ok", "service": "CareBridge API" }
 
 | Method & path | Who | Body / query | Returns |
 |---|---|---|---|
-| `POST /auth/register` | public | `full_name, email, phone, password (≥10), role?: patient \| provider_staff, clinic?, accept_terms: true, accept_privacy: true, marketing_opt_in?` | `201 { id, role, status, provider_id? }` — patients `active`, clinic sign-ups `pending` |
+| `POST /auth/register` | public | `full_name, email, phone, password (≥10), role?: patient \| provider_staff, kyc (required for patients), clinic?, accept_terms: true, accept_privacy: true, marketing_opt_in?` | `201 { id, role, status, provider_id? }` — patients `active`, clinic sign-ups `pending` |
 | `POST /auth/login` | public | `email, password` | `{ token, user }`; `403 ACCOUNT_NOT_ACTIVE` if pending/suspended |
 | `GET /me` | any | — | profile + `memberships[]` for staff |
 
 Email fields ignore invisible characters (zero-width spaces etc. picked up when copying from chat apps) and are lower-cased.
 
-**Clinic self-registration.** A `provider_staff` may send `clinic: { legal_name, display_name, provider_type: 'clinic', registration_number, city, address, specialties[], services?[] }`.
+**Clinic self-registration.** A `provider_staff` may send `clinic: { legal_name, display_name, provider_type: 'clinic', registration_number, cac_number, tax_id, city, address, specialties[], services?[] }`.
+`city` is the service area and must be one of `SERVICE_AREAS` (`apps/api/src/types.ts`) — only `Lagos` during the
+pilot; the public directory lists providers by it. The street and area (e.g. Lekki) go in `address`.
 One transaction then creates the user (`pending`), the facility (`verification_status: pending`) and an `owner`
 membership, audited as `PROVIDER_SELF_REGISTERED`. `clinic` may only be sent by a `provider_staff`
 (`400 VALIDATION_ERROR` otherwise); a duplicate `registration_number` is `409 ALREADY_REGISTERED`. Staff who sign
@@ -36,8 +38,8 @@ the owner pending. After that the owner adds centres and opening hours, then man
 
 ## Patient & Provider KYC
 
-Patient KYC (address, DOB, gender, ID number, emergency contact) is collected at registration (`kyc` in
-`POST /auth/register`). Its `address_city`/`address_state` decide which centres `/search` shows first; a patient
+Patient KYC (address, DOB, gender, ID number, emergency contact) is required at registration (`kyc` in
+`POST /auth/register`; a patient sign-up without it is `400`, `fieldErrors.kyc`). Its `address_city`/`address_state` decide which centres `/search` shows first; a patient
 can search near another area with `city`/`state` on `/search`. There is no endpoint yet to change it afterwards.
 Provider KYC (`cac_number`, `tax_id`) is collected at clinic sign-up and shown to admins in the provider list.
 
@@ -193,7 +195,7 @@ referrals and prescriptions are now appointment notes; estimates and payments co
 
 | HTTP | `code` | Meaning |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | Input failed validation; `details.fieldErrors` maps field → messages |
+| 400 | `VALIDATION_ERROR` | Input failed validation; `details.fieldErrors` maps field → plain-English messages. Nested fields use dotted paths (`clinic.legal_name`, `kyc.address_city`) so a form can put each error on its own input |
 | 400 | `INVALID_JSON` | Malformed JSON body |
 | 401 | `UNAUTHENTICATED` | Missing/invalid/expired token |
 | 401 | `INVALID_CREDENTIALS` | Wrong email or password (same response for unknown email) |

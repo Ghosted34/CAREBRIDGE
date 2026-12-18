@@ -173,8 +173,11 @@ APP_URL=https://yourdomain.com
 starts only one process and there is no separate worker. Leave it `false` where you run `npm run worker`
 separately (Docker).
 
-**MySQL or MariaDB.** cPanel hosts often provide MariaDB. The API avoids MySQL-only SQL
-(`JSON_OVERLAPS`, `FOR UPDATE OF`) so it runs on MariaDB 10.6+ too; MySQL 8 is what CI tests against.
+**MariaDB 11.4+ (cPanel) or MySQL 8.** Production runs on cPanel's MariaDB. The API avoids MySQL-only SQL
+(`JSON_OVERLAPS`, `FOR UPDATE OF`), but the migrations create tables with the `utf8mb4_0900_ai_ci` collation,
+which MariaDB only understands from **11.4.5** — on MariaDB 10.x every `CREATE TABLE` fails with
+`Unknown collation`. Check with `SELECT VERSION();` before pointing a new host at this app. CI tests against
+MySQL 8.
 
 ### 3. Build & deploy
 

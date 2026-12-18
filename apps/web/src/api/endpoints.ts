@@ -20,18 +20,13 @@ import type {
   Centre,
   ClinicRegistration,
   CareRequestSummary,
-  ClinicalDocument,
-  ClinicalReferral,
   ConsentStatus,
   ConsentType,
-  DocumentType,
   Envelope,
   ListEnvelope,
   LoginResult,
   Me,
   Metrics,
-  PaymentInitResult,
-  PaymentRecord,
   Policy,
   Provider,
   PatientKYC,
@@ -39,9 +34,7 @@ import type {
   ProviderMember,
   ProviderRole,
   ProviderSchedule,
-  ReferralStatus,
   RequestStatus,
-  ServiceEstimate,
   StaffAccount,
   StuckRequest,
   TeamRole,
@@ -106,8 +99,6 @@ export const api = {
   // public directory
   providers: (p: { specialty?: string; city?: string } = {}) =>
     get<ListEnvelope<Provider>>(`/providers${qs(p)}`),
-  provider: (id: number) => get<Envelope<Provider>>(`/providers/${id}`),
-
   // clinic team (owner-managed, once the facility is verified)
   team: (providerId: number) => get<Envelope<ProviderMember[]>>(`/providers/${providerId}/team`),
   addTeamMember: (providerId: number, user_id: number, provider_role: TeamRole) =>
@@ -161,8 +152,6 @@ export const api = {
     post<Envelope<AppointmentNote>>(`/appointments/${id}/notes`, body),
 
   // opening hours (free times are computed from these)
-  providerSchedules: (providerId: number) =>
-    get<Envelope<ProviderSchedule[]>>(`/providers/${providerId}/schedules`),
   providerSchedulesByCentre: (providerId: number, centreId: number) =>
     get<Envelope<ProviderSchedule[]>>(`/providers/${providerId}/centres/${centreId}/schedules`),
   setProviderSchedules: (
@@ -248,77 +237,8 @@ export const api = {
 
   // patient KYC
 
-  // referrals
-  createReferral: (
-    requestId: number,
-    body: { receiving_provider_id: number; referred_specialty: string; clinical_summary: string },
-  ) => post<Envelope<ClinicalReferral>>(`/requests/${requestId}/referrals`, body),
-  referralsForRequest: (requestId: number) =>
-    get<Envelope<ClinicalReferral[]>>(`/requests/${requestId}/referrals`),
-  myReferrals: (query: { type?: 'incoming' | 'outgoing' | 'all'; status?: ReferralStatus } = {}) =>
-    get<Envelope<ClinicalReferral[]>>(`/referrals/mine${qs(query)}`),
-  acceptReferral: (id: number) => post<Envelope<ClinicalReferral>>(`/referrals/${id}/accept`),
-  declineReferral: (id: number) => post<Envelope<ClinicalReferral>>(`/referrals/${id}/decline`),
-  completeReferral: (id: number) => post<Envelope<ClinicalReferral>>(`/referrals/${id}/complete`),
-
   // estimates
-  createEstimate: (
-    requestId: number,
-    body: {
-      amount: number;
-      currency?: string;
-      inclusions?: string;
-      exclusions?: string;
-      valid_until?: string;
-    },
-  ) => post<Envelope<ServiceEstimate>>(`/requests/${requestId}/estimates`, body),
-  estimatesForRequest: (requestId: number) =>
-    get<Envelope<ServiceEstimate[]>>(`/requests/${requestId}/estimates`),
-  acceptEstimate: (id: number) => post<Envelope<ServiceEstimate>>(`/estimates/${id}/accept`),
-  rejectEstimate: (id: number) => post<Envelope<ServiceEstimate>>(`/estimates/${id}/reject`),
-
-  // documents (secure uploads)
-  requestUploadUrl: (
-    requestId: number,
-    body: {
-      document_type: DocumentType;
-      file_name: string;
-      mime_type: string;
-      file_size_bytes: number;
-    },
-  ) =>
-    post<
-      Envelope<{
-        storage_key: string;
-        upload_url: string;
-        method: string;
-        headers: Record<string, string>;
-        expires_in_seconds: number;
-      }>
-    >(`/requests/${requestId}/documents/upload-url`, body),
-  confirmUpload: (
-    requestId: number,
-    body: {
-      storage_key: string;
-      document_type: DocumentType;
-      file_name: string;
-      mime_type: string;
-      file_size_bytes: number;
-    },
-  ) => post<Envelope<ClinicalDocument>>(`/requests/${requestId}/documents`, body),
-  documentsForRequest: (requestId: number) =>
-    get<Envelope<ClinicalDocument[]>>(`/requests/${requestId}/documents`),
-
   // payments
-  initializePayment: (
-    requestId: number,
-    body: { amount: number; currency?: string; callback_url?: string },
-  ) => post<Envelope<PaymentInitResult>>(`/requests/${requestId}/payments/initialize`, body),
-  paymentsForRequest: (requestId: number) =>
-    get<Envelope<PaymentRecord[]>>(`/requests/${requestId}/payments`),
-  simulatePaymentSuccess: (paymentId: number) =>
-    post<Envelope<PaymentRecord>>(`/payments/${paymentId}/simulate-success`),
-
   // admin / operations
   stuckRequests: () => get<Envelope<StuckRequest[]>>('/admin/stuck-requests'),
   auditLogs: (

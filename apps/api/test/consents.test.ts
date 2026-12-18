@@ -7,6 +7,7 @@ import {
   book,
   bookingBody,
   inHours,
+  KYC,
   makeClinic,
   makeUser,
   resetDb,
@@ -23,6 +24,7 @@ const register = (over: Record<string, unknown> = {}) =>
     password: 'long-enough-pw',
     accept_terms: true,
     accept_privacy: true,
+    kyc: KYC,
     ...over,
   });
 

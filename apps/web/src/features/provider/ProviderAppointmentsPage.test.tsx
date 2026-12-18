@@ -65,7 +65,9 @@ describe('Clinic bookings', () => {
   });
 
   it('after check-in, follows the patient to “Checked in” with the notes form open', async () => {
-    const before = appointmentFixture({ id: 32, status: 'confirmed' });
+    // Started ten minutes ago, so check-in is open.
+    const starts = new Date(Date.now() - 10 * 60_000).toISOString();
+    const before = appointmentFixture({ id: 32, status: 'confirmed', starts_at: starts });
     mockApi({
       'GET /appointments/mine': [
         { body: listOf([before]) },
@@ -81,6 +83,15 @@ describe('Clinic bookings', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('offers check-in only from the appointment day, and no-show only after it starts', async () => {
+    mock([appointmentFixture({ id: 33, status: 'confirmed' })]); // tomorrow
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirmed (1)' }));
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'No-show' })).not.toBeInTheDocument();
   });
 
   it('tells a new clinic with no centre how patients will find it', async () => {

@@ -28,3 +28,9 @@ declare global {
     }
   }
 }
+
+/**
+ * Where clinics can sign up and be listed. The pilot is Lagos State only; add a value here (and to
+ * the web's SERVICE_AREAS in src/lib/validation.ts) to open a new area.
+ */
+export const SERVICE_AREAS = ['Lagos'] as const;

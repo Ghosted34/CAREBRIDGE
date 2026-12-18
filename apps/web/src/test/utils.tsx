@@ -43,7 +43,17 @@ export function renderApp(
     route = '/',
     path = '*',
     auth = {},
-  }: { route?: string; path?: string; auth?: Partial<AuthState> } = {},
+    state,
+    extraRoutes = {},
+  }: {
+    route?: string;
+    path?: string;
+    auth?: Partial<AuthState>;
+    /** Router location state for the first entry (e.g. `{ from }` after a login redirect). */
+    state?: unknown;
+    /** More placeholder pages, path → text, to assert navigation. */
+    extraRoutes?: Record<string, string>;
+  } = {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -59,11 +69,22 @@ export function renderApp(
   return render(
     <QueryClientProvider client={queryClient}>
       <AuthContext.Provider value={value}>
-        <MemoryRouter initialEntries={[route]}>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: route.split('?')[0],
+              search: route.includes('?') ? `?${route.split('?')[1]}` : '',
+              state,
+            },
+          ]}
+        >
           <Routes>
             <Route path={path} element={ui} />
             <Route path="/login" element={<LoginStub />} />
             <Route path="/patient" element={<p>patient home</p>} />
+            {Object.entries(extraRoutes).map(([p, label]) => (
+              <Route key={p} path={p} element={<p>{label}</p>} />
+            ))}
             <Route path="/patient/requests/:id" element={<p>request page</p>} />
           </Routes>
         </MemoryRouter>

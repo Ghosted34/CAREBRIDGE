@@ -118,7 +118,7 @@ export function FeePage() {
     <>
       <PageHeader
         title="Clinic fees"
-        subtitle={`${clinic.display_name} &middot; set prices per fee type, optionally per centre`}
+        subtitle={`${clinic.display_name} · set prices per fee type, optionally per centre`}
         actions={
           <Pill tone={clinic.verification_status === 'verified' ? 'green' : 'gold'}>
             {clinic.verification_status === 'verified' ? 'Verified' : 'Awaiting verification'}

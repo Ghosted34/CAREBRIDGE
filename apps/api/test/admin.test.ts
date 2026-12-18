@@ -1,6 +1,14 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool } from '../src/db/pool.js';
-import { api, auditActions, inHours, makeUser, PASSWORD, resetDb } from './helpers.js';
+import {
+  api,
+  auditActions,
+  inHours,
+  makeProvider,
+  makeUser,
+  PASSWORD,
+  resetDb,
+} from './helpers.js';
 
 beforeEach(resetDb);
 afterAll(() => pool.end());
@@ -110,6 +118,18 @@ describe('admin onboarding', () => {
       'PROVIDER_VERIFICATION_CHANGED',
       'PROVIDER_MEMBER_SET',
     ]);
+  });
+
+  it('lists providers newest first, whatever their status', async () => {
+    const admin = await makeUser('admin');
+    const older = await makeProvider({ verified: true });
+    const newer = await makeProvider({ verified: false });
+    await pool.execute(
+      'UPDATE providers SET created_at = UTC_TIMESTAMP() - INTERVAL 1 DAY WHERE id = ?',
+      [older],
+    );
+    const r = await api.get('/api/v1/admin/providers').set(admin.auth);
+    expect(r.body.data.map((p: { id: number }) => p.id)).toEqual([newer, older]);
   });
 
   it('only provider_staff accounts can be linked to providers', async () => {

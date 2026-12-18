@@ -26,7 +26,7 @@ const STATUS_TONE: Record<UserStatus, Tone> = {
 export function UsersPage() {
   const { user: me } = useAuth();
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<UserStatus | ''>('pending');
+  const [status, setStatus] = useState<UserStatus | ''>('');
   const [role, setRole] = useState<Role | ''>('');
   const q = useQuery({
     queryKey: ['admin', 'users', status, role],
@@ -35,8 +35,10 @@ export function UsersPage() {
   const setUserStatus = useMutation({
     mutationFn: ({ id, to }: { id: number; to: 'active' | 'suspended' }) =>
       api.setUserStatus(id, to),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin'] }),
+    // Return the refetch so the button keeps spinning until the row shows its new status.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
   });
+  const busyOn = (id: number) => setUserStatus.isPending && setUserStatus.variables.id === id;
 
   return (
     <>
@@ -107,6 +109,8 @@ export function UsersPage() {
                           {u.status !== 'active' && (
                             <Button
                               className="btn-sm"
+                              busy={busyOn(u.id)}
+                              disabled={setUserStatus.isPending}
                               onClick={() => setUserStatus.mutate({ id: u.id, to: 'active' })}
                             >
                               {u.status === 'pending' ? 'Approve' : 'Reactivate'}
@@ -116,6 +120,8 @@ export function UsersPage() {
                             <Button
                               variant="danger"
                               className="btn-sm"
+                              busy={busyOn(u.id)}
+                              disabled={setUserStatus.isPending}
                               onClick={() => setUserStatus.mutate({ id: u.id, to: 'suspended' })}
                             >
                               Suspend

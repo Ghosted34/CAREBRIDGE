@@ -55,15 +55,26 @@ export async function markAllRead(db: Db, userId: number) {
   return r.affectedRows;
 }
 
-/** Due outbound messages, locked; SKIP LOCKED lets several workers run without sending twice. */
+/**
+ * Due outbound messages, locked; SKIP LOCKED lets several workers run without sending twice.
+ * Two steps because MariaDB has no `FOR UPDATE OF`: lock only the notification rows (a plain
+ * `FOR UPDATE` on the join would also lock users), then read the recipients' contact details.
+ */
 export async function claimDue(db: Db, limit: number) {
+  const [locked] = await db.query<Row[]>(
+    `SELECT id FROM notifications
+      WHERE status = 'queued' AND channel IN ('sms','email')
+        AND (next_attempt_at IS NULL OR next_attempt_at <= UTC_TIMESTAMP())
+      ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED`,
+    [limit],
+  );
+  if (locked.length === 0) return [];
   const [rows] = await db.query<Row[]>(
     `SELECT n.id, n.user_id, n.channel, n.template_key, n.payload, n.attempts, u.email, u.phone, u.status AS user_status
        FROM notifications n JOIN users u ON u.id = n.user_id
-      WHERE n.status = 'queued' AND n.channel IN ('sms','email')
-        AND (n.next_attempt_at IS NULL OR n.next_attempt_at <= UTC_TIMESTAMP())
-      ORDER BY n.id LIMIT ? FOR UPDATE OF n SKIP LOCKED`,
-    [limit],
+      WHERE n.id IN (?)
+      ORDER BY n.id`,
+    [locked.map((r) => r.id as number)],
   );
   return rows;
 }

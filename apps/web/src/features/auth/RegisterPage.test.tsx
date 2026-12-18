@@ -20,6 +20,32 @@ const fillPerson = async () => {
   await userEvent.click(screen.getByRole('checkbox', { name: /privacy notice/i }));
 };
 
+const fillKyc = async () => {
+  await userEvent.type(screen.getByLabelText('Street address'), '14 Adewale Olateju Street');
+  await userEvent.type(screen.getByLabelText('City'), 'Ikeja');
+  await userEvent.type(screen.getByLabelText('State'), 'Lagos');
+  await userEvent.type(screen.getByLabelText('Postal code'), '100212');
+  await userEvent.type(screen.getByLabelText('Date of birth'), '1990-04-02');
+  await userEvent.type(screen.getByLabelText(/ID number/), 'NIN-12345678');
+  await userEvent.type(screen.getByLabelText('Emergency contact name'), 'Emeka Patient');
+  await userEvent.type(screen.getByLabelText(/Emergency contact phone/), '+234 800 000 0099');
+};
+
+const fillClinic = async (skip: string[] = []) => {
+  const facility = await screen.findByRole('group', { name: 'Your facility' });
+  const fill = async (label: string | RegExp, value: string) => {
+    if (skip.includes(String(label))) return;
+    await userEvent.type(within(facility).getByLabelText(label), value);
+  };
+  await fill('Clinic name', 'Lekki Smile Clinic');
+  await fill('Registered (legal) name', 'Lekki Smile Clinic Ltd');
+  await fill(/Registration number/, 'MDCN/R/12345');
+  await fill(/CAC number/, 'RC-123456');
+  await fill(/Tax ID/, 'TIN-12345678-001');
+  await fill('Address', '4 Admiralty Way, Lekki');
+  return facility;
+};
+
 describe('RegisterPage', () => {
   it('creates a patient account without any facility details', async () => {
     const { fetchFn, login } = render({
@@ -27,6 +53,7 @@ describe('RegisterPage', () => {
       body: { data: { id: 1, role: 'patient', status: 'active' } },
     });
     await fillPerson();
+    await fillKyc();
     expect(screen.queryByRole('group', { name: 'Your facility' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
@@ -53,7 +80,6 @@ describe('RegisterPage', () => {
     await userEvent.type(within(facility).getByLabelText(/CAC number/), 'RC-123456');
     await userEvent.type(within(facility).getByLabelText(/Tax ID/), 'TIN-12345678-001');
     await userEvent.type(within(facility).getByLabelText('Address'), '4 Admiralty Way, Lekki');
-    await userEvent.type(within(facility).getByLabelText('City'), 'Lagos');
     await userEvent.clear(within(facility).getByLabelText(/Specialties/));
     await userEvent.type(within(facility).getByLabelText(/Specialties/), 'Oral surgery, dentistry');
 
@@ -96,13 +122,83 @@ describe('RegisterPage', () => {
       },
     });
     await userEvent.click(screen.getByRole('radio', { name: /Clinic \/ provider staff/i }));
-    await screen.findByRole('group', { name: 'Your facility' });
     await fillPerson();
+    await fillClinic();
     await userEvent.click(screen.getByRole('button', { name: 'Submit for verification' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'A facility with that registration number already exists',
     );
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it('checks the form before sending and shows each problem under its own field', async () => {
+    const { fetchFn } = render({ status: 201, body: { data: { id: 2, status: 'pending' } } });
+    await userEvent.click(screen.getByRole('radio', { name: /Clinic \/ provider staff/i }));
+    await fillPerson();
+    const facility = await fillClinic(['Registered (legal) name']);
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for verification' }));
+
+    const legal = within(facility).getByLabelText('Registered (legal) name');
+    expect(legal).toHaveAttribute('aria-invalid', 'true');
+    expect(legal).toHaveAccessibleDescription('This field is required');
+    expect(legal).toHaveFocus();
+    // The clinic name was filled in, so it must not carry the legal name's error.
+    expect(within(facility).getByLabelText('Clinic name')).not.toHaveAttribute('aria-invalid');
+    expect(callsTo(fetchFn, 'POST /auth/register')).toHaveLength(0);
+
+    // Fixing the field clears the error as you type.
+    await userEvent.type(legal, 'Lekki Smile Clinic Ltd');
+    expect(legal).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('shows a field error once the person leaves that field', async () => {
+    render({ status: 201, body: { data: { id: 1, status: 'active' } } });
+    const phone = screen.getByLabelText('Phone');
+    await userEvent.type(phone, '12ab');
+    expect(phone).not.toHaveAttribute('aria-invalid');
+    await userEvent.tab();
+    expect(phone).toHaveAccessibleDescription(/7–20 digits/);
+  });
+
+  it('puts a nested server error on the matching input, not the first one in the group', async () => {
+    render({
+      status: 400,
+      body: {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Please check the highlighted fields',
+          details: { fieldErrors: { 'clinic.tax_id': ['Already registered to another clinic'] } },
+        },
+      },
+    });
+    await userEvent.click(screen.getByRole('radio', { name: /Clinic \/ provider staff/i }));
+    await fillPerson();
+    const facility = await fillClinic();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit for verification' }));
+
+    const tax = within(facility).getByLabelText(/Tax ID/);
+    await vi.waitFor(() =>
+      expect(tax).toHaveAccessibleDescription('Already registered to another clinic'),
+    );
+    expect(within(facility).getByLabelText('Clinic name')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('after sign-up, takes a patient back to the clinic they chose to book', async () => {
+    mockApi({
+      'POST /auth/register': { status: 201, body: { data: { id: 1, status: 'active' } } },
+    });
+    const login = vi.fn().mockResolvedValue({ id: 1, role: 'patient' });
+    renderApp(<RegisterPage />, {
+      route: '/register',
+      path: '/register',
+      auth: { login },
+      state: { from: '/patient/new?providerId=7' },
+      extraRoutes: { '/patient/new': 'booking page' },
+    });
+    await fillPerson();
+    await fillKyc();
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('booking page')).toBeInTheDocument();
   });
 
   it('keeps the password hidden behind a show/hide toggle', async () => {

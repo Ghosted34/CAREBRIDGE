@@ -18,7 +18,7 @@ import {
   Spinner,
 } from '../../components/ui';
 import { appointmentStatus, appointmentType, noteAuthors, noteType } from '../../lib/labels';
-import { formatTimeRange } from '../../lib/time';
+import { formatTimeRange, lagosToday, toLagosLocal } from '../../lib/time';
 import { useActiveClinic } from './activeClinic';
 
 const ACTIONS: Partial<
@@ -41,6 +41,16 @@ const ACTIONS: Partial<
     { verb: 'cancel', label: 'Cancel', variant: 'danger' },
   ],
 };
+
+/**
+ * Mirrors the API's timing rule: check-in opens on the appointment's Lagos day, no-show only once
+ * it has started. Hiding the button beats offering one that is refused.
+ */
+function actionAvailable(verb: AppointmentVerb, startsAt: string, now = new Date()) {
+  if (verb === 'check-in') return lagosToday(now) >= toLagosLocal(startsAt).slice(0, 10);
+  if (verb === 'no-show') return now >= new Date(startsAt);
+  return true;
+}
 
 const TABS = {
   confirm: { label: 'To confirm', statuses: ['requested', 'booked'] },
@@ -177,21 +187,23 @@ export function ProviderAppointmentsPage() {
                         </td>
                         <td>
                           <div className="btn-row">
-                            {(ACTIONS[a.status] ?? []).map((x) => (
-                              <Button
-                                key={x.verb}
-                                variant={x.variant ?? 'secondary'}
-                                className="btn-sm"
-                                busy={
-                                  act.isPending &&
-                                  act.variables?.id === a.id &&
-                                  act.variables.verb === x.verb
-                                }
-                                onClick={() => act.mutate({ id: a.id, verb: x.verb })}
-                              >
-                                {x.label}
-                              </Button>
-                            ))}
+                            {(ACTIONS[a.status] ?? [])
+                              .filter((x) => actionAvailable(x.verb, a.starts_at))
+                              .map((x) => (
+                                <Button
+                                  key={x.verb}
+                                  variant={x.variant ?? 'secondary'}
+                                  className="btn-sm"
+                                  busy={
+                                    act.isPending &&
+                                    act.variables?.id === a.id &&
+                                    act.variables.verb === x.verb
+                                  }
+                                  onClick={() => act.mutate({ id: a.id, verb: x.verb })}
+                                >
+                                  {x.label}
+                                </Button>
+                              ))}
                             {seen && (
                               <Button
                                 variant="secondary"

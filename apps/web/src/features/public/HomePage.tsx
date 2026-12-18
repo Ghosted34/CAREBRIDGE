@@ -10,8 +10,8 @@ export function HomePage() {
           <div className="eyebrow">Lagos dental-care pilot</div>
           <h1>The right care, without the runaround.</h1>
           <p>
-            Tell us what you need once. Verified clinics and specialists respond, you choose, and
-            OnDiGoH keeps every step — assessment, treatment and follow-up — in one place.
+            Tell us what's wrong and when you're free. See verified clinics near you with real open
+            times and fees, book one, and read the clinic's notes and follow-ups after your visit.
           </p>
           <div className="btn-row">
             {user ? (

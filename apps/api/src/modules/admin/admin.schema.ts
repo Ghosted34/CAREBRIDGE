@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PROVIDER_ROLES } from '../../types.js';
+import { PROVIDER_ROLES, SERVICE_AREAS } from '../../types.js';
 import { Pagination } from '../../lib/validate.js';
 
 export const UsersQuery = Pagination.extend({
@@ -25,7 +25,9 @@ export const CreateProviderBody = z.object({
   display_name: z.string().trim().min(2).max(190),
   provider_type: z.enum(['clinic', 'hospital', 'specialist', 'diagnostic_centre']),
   registration_number: z.string().trim().min(2).max(100),
-  city: z.string().trim().min(2).max(100).default('Lagos'),
+  city: z
+    .enum(SERVICE_AREAS, { error: 'OnDiGoH is only open to clinics in Lagos State for now' })
+    .default('Lagos'),
   address: z.string().trim().min(5).max(255),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),

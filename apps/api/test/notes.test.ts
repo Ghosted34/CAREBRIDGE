@@ -1,6 +1,14 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool, type Row } from '../src/db/pool.js';
-import { acceptedRequest, api, makeClinic, makeStaff, makeUser, resetDb } from './helpers.js';
+import {
+  acceptedRequest,
+  api,
+  arriveNow,
+  makeClinic,
+  makeStaff,
+  makeUser,
+  resetDb,
+} from './helpers.js';
 
 beforeEach(resetDb);
 afterAll(() => pool.end());
@@ -14,6 +22,7 @@ const note = (type: string, summary = 'Take paracetamol 500mg as needed') => ({
 async function checkedIn() {
   const ctx = await acceptedRequest();
   await api.post(`/api/v1/appointments/${ctx.apptId}/confirm`).set(ctx.staff.auth);
+  await arriveNow(ctx.apptId);
   await api.post(`/api/v1/appointments/${ctx.apptId}/check-in`).set(ctx.staff.auth);
   return ctx;
 }

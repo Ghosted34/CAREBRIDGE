@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { env } from '../../config/env.js';
 import { pool, withTransaction, type Row } from '../../db/pool.js';
 import { isPlatformStaff, memberProviderIds } from '../../lib/access.js';
 import { audit } from '../../lib/audit.js';
@@ -134,9 +135,17 @@ export async function handleWebhook(
   return { received: true };
 }
 
+/**
+ * Demo only: marks a payment paid without the gateway. Refused in production (it would let a patient
+ * mark a bill paid), and a patient may only use it on a payment they made.
+ */
 export async function simulateSuccess(ctx: Ctx, paymentId: number) {
+  if (env.NODE_ENV === 'production') throw AppError.notFound('Payment');
   const payment = await repo.findById(pool, paymentId);
   if (!payment || !payment.provider_reference) throw AppError.notFound('Payment');
+  if (ctx.user.role === 'patient' && payment.payer_user_id !== ctx.user.id) {
+    throw AppError.notFound('Payment');
+  }
   return processPaymentSuccess(payment.provider_reference, ctx.ip);
 }
 

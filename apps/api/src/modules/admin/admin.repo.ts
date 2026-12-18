@@ -110,7 +110,7 @@ export async function listProviders(db: Db, f: { verification_status?: string } 
             p.verification_status, p.status, p.city, p.address, p.specialties, p.accepting_referrals,
             p.created_at, (SELECT COUNT(*) FROM provider_users pu WHERE pu.provider_id = p.id) AS member_count
        FROM providers p ${where}
-      ORDER BY FIELD(p.verification_status,'pending','verified','suspended','rejected'), p.display_name
+      ORDER BY p.created_at DESC, p.id DESC
       LIMIT ? OFFSET ?`,
     [...(f.verification_status ? [f.verification_status] : []), f.limit, f.offset],
   );

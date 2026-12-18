@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { pool } from '../src/db/pool.js';
-import { api, makeUser, PASSWORD, resetDb } from './helpers.js';
+import { api, KYC, makeUser, PASSWORD, resetDb } from './helpers.js';
 
 beforeEach(resetDb);
 afterAll(() => pool.end());
@@ -12,6 +12,7 @@ const reg = (over: Record<string, unknown> = {}) => ({
   password: 'long-enough-pw',
   accept_terms: true,
   accept_privacy: true,
+  ...(over.role && over.role !== 'patient' ? {} : { kyc: KYC }),
   ...over,
 });
 
@@ -38,11 +39,67 @@ describe('auth', () => {
     expect(login.body.error.code).toBe('ACCOUNT_NOT_ACTIVE');
   });
 
+  it('requires a patient’s details (address for matching, ID, emergency contact)', async () => {
+    const r = await api.post('/api/v1/auth/register').send(reg({ kyc: undefined }));
+    expect(r.status).toBe(400);
+    expect(r.body.error.details.fieldErrors.kyc).toEqual(['Your details are required']);
+    const partial = await api
+      .post('/api/v1/auth/register')
+      .send(reg({ kyc: { ...KYC, address_city: '' } }));
+    expect(partial.body.error.details.fieldErrors['kyc.address_city']).toEqual([
+      'This field is required',
+    ]);
+  });
+
   it('cannot self-register as admin or operator', async () => {
     const r = await api.post('/api/v1/auth/register').send(reg({ role: 'admin' }));
     expect(r.status).toBe(400);
     expect(r.body.error.code).toBe('VALIDATION_ERROR');
     expect(r.body.error.details.fieldErrors.role).toBeDefined();
+  });
+
+  it('reports nested clinic errors against the exact field, in plain English', async () => {
+    const r = await api.post('/api/v1/auth/register').send(
+      reg({
+        role: 'provider_staff',
+        clinic: {
+          display_name: 'Perfect Smile Dental',
+          legal_name: '',
+          registration_number: 'MDCN/R/1',
+          cac_number: 'RC-1',
+          tax_id: 'TIN-1',
+          address: '35 Freedom way',
+          city: 'Lagos',
+          specialties: ['dentistry'],
+        },
+      }),
+    );
+    expect(r.status).toBe(400);
+    const fe = r.body.error.details.fieldErrors;
+    expect(fe['clinic.legal_name']).toEqual(['This field is required']);
+    expect(fe).not.toHaveProperty('clinic');
+    expect(fe).not.toHaveProperty('clinic.display_name');
+  });
+
+  it('only takes clinics in the pilot area (Lagos State)', async () => {
+    const clinic = {
+      display_name: 'Capital Smiles',
+      legal_name: 'Capital Smiles Ltd',
+      registration_number: 'MDCN/R/2',
+      cac_number: 'RC-2',
+      tax_id: 'TIN-2',
+      address: '1 Wuse Zone 4',
+      specialties: ['dentistry'],
+    };
+    for (const city of ['Abuja', 'Lekki Lagos']) {
+      const r = await api
+        .post('/api/v1/auth/register')
+        .send(reg({ role: 'provider_staff', clinic: { ...clinic, city } }));
+      expect(r.status, city).toBe(400);
+      expect(r.body.error.details.fieldErrors['clinic.city'], city).toEqual([
+        'OnDiGoH is only open to clinics in Lagos State for now',
+      ]);
+    }
   });
 
   it('rejects duplicate email/phone with 409', async () => {
